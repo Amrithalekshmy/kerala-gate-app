@@ -227,5 +227,9 @@ Predicts how long a gate stays closed based on train type, coaches, speed, and t
 ---
 
 ## License
+Code: MIT, see LICENSE.
 
-MIT
+Gate and station data © OpenStreetMap contributors, available under the
+Open Database License (ODbL). Train schedules and live running status
+come from third-party sources (confirmtkt.com, rappid.in) and are not
+covered by this license.
