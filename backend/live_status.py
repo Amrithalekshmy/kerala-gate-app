@@ -9,6 +9,8 @@ import time
 import threading
 from datetime import datetime
 
+from backend.delay_logger import log_observations
+
 API_URL = "https://rappid.in/apis/train.php"
 HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36"}
 CACHE_TTL = 120  # seconds
@@ -152,6 +154,25 @@ def fetch_live_status(train_number):
 
     with _cache_lock:
         _cache[train_number] = result
+
+    # Save real delay observations for model training.
+    # Only stations up to the API's "current station" — later ones are projections.
+    # Running trains often have no current-station flag, only a message
+    # like "Crossed Kollam Jn at 13:22" — use that station as the cutoff.
+    log_idx = current_idx
+    if log_idx < 0:
+        crossed = re.match(r"Crossed (.+?) at \d", message or "")
+        if crossed:
+            name = crossed.group(1).strip().lower()
+            for i, s in enumerate(stations):
+                if s["station_name"].strip().lower() == name:
+                    log_idx = i
+                    break
+
+    try:
+        log_observations(train_number, stations, log_idx)
+    except Exception as e:
+        print(f"  Could not log delay observations for {train_number}: {e}")
 
     return result
 
