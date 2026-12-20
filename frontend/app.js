@@ -330,3 +330,44 @@ function escapeHtml(str) {
     div.textContent = str;
     return div.innerHTML;
 }
+
+
+// --- Model info (training date + data source) ---
+
+function formatDate(isoDate) {
+    if (!isoDate) return '';
+    const d = new Date(isoDate.replace(' ', 'T'));
+    if (isNaN(d)) return isoDate;
+    return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+async function loadModelNote() {
+    const el = document.getElementById('model-note');
+    if (!el) return;
+    try {
+        const resp = await fetch(`${API_BASE}/model/info`);
+        const info = await resp.json();
+        const m = info.delay_model;
+        const c = info.collected;
+
+        if (!m) {
+            el.textContent = 'Delay predictions unavailable: model not trained yet.';
+            return;
+        }
+
+        let text;
+        if (m.data_source === 'real') {
+            text = `Delay model trained ${formatDate(m.trained_at)} on ${m.n_samples.toLocaleString()} real delay observations ` +
+                   `(${formatDate(m.data_first_date)} to ${formatDate(m.data_last_date)}). ` +
+                   `Test error: ±${m.metrics.test_mae.toFixed(1)} min.`;
+        } else {
+            text = `Delay model trained ${formatDate(m.trained_at)} on synthetic data, so predicted delays are rough estimates.`;
+            if (c && c.observations > 0) {
+                text += ` Real delays collected so far: ${c.observations.toLocaleString()} since ${formatDate(c.first_date)}.`;
+            }
+        }
+        el.textContent = text;
+    } catch (e) {
+        el.textContent = '';
+    }
+}

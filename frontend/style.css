@@ -408,3 +408,14 @@ body {
     .stats-bar { font-size: 11px; gap: 12px; }
     .page-content { padding: 12px; }
 }
+
+
+/* Model training info note */
+.model-note {
+    max-width: 800px;
+    margin: 8px auto 24px;
+    padding: 0 16px;
+    font-size: 12px;
+    color: #666;
+    text-align: center;
+}
