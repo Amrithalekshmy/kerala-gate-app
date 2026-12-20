@@ -13,7 +13,8 @@ from backend.gate_status import (
     refresh_status_cache, get_cached_status, get_all_cached_statuses,
     haversine, calculate_gate_status
 )
-from backend.ml_predict import load_models, predict_delay, predict_closure_duration, models_available
+from backend.ml_predict import load_models, predict_delay, predict_closure_duration, models_available, get_model_info
+from backend.delay_logger import observation_summary
 from backend.live_status import fetch_live_status, get_train_delay
 
 app = Flask(__name__,
@@ -258,6 +259,15 @@ def predict_train_delay():
         'predicted_delay_minutes': delay,
         'predicted_closure_minutes': closure,
         'models': models_available(),
+    })
+
+
+@app.route('/api/model/info')
+def model_info():
+    """When the delay model was trained, on what data, and how many real delays are collected so far."""
+    return jsonify({
+        'delay_model': get_model_info(),
+        'collected': observation_summary(),
     })
 
 

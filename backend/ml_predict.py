@@ -129,6 +129,16 @@ def predict_closure_duration(train_number, speed_kmh=None, hour=None):
     return max(0.5, round(duration_min, 1))
 
 
+def get_model_info():
+    """Training date, data source and metrics of the delay model (from delay_model_meta.json)."""
+    import json
+    meta_path = os.path.join(ML_DIR, 'delay_model_meta.json')
+    if not os.path.exists(meta_path):
+        return None
+    with open(meta_path, encoding='utf-8') as f:
+        return json.load(f)
+
+
 def models_available():
     """Check which models are loaded."""
     return {
