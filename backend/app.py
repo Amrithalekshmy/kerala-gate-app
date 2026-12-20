@@ -319,13 +319,30 @@ def search_page():
 
 # --- App Startup ---
 
+def ensure_models():
+    """Model files aren't in git (too big), so train them on first run."""
+    ml_dir = os.path.join(os.path.dirname(__file__), '..', 'ml')
+    try:
+        if not os.path.exists(os.path.join(ml_dir, 'delay_model.pkl')):
+            print("Delay model not found — training it now (first run)...")
+            from ml import train_delay_model
+            train_delay_model.main()
+        if not os.path.exists(os.path.join(ml_dir, 'closure_model.pkl')):
+            print("Closure model not found — training it now (first run)...")
+            from ml import train_closure_model
+            train_closure_model.train_model()
+    except Exception as e:
+        print(f"  Could not train models ({e}); predictions will be unavailable")
+
+
 def create_app():
     """Initialize the app, database, and scheduler."""
     # Initialize database
     init_db()
     load_all_data()
 
-    # Load ML models (if trained)
+    # Train any missing model (fresh clone), then load
+    ensure_models()
     print("Loading ML models...")
     load_models()
 
