@@ -74,7 +74,8 @@ kerala-gate-app/
 │   └── delay_train_encoder.pkl # LabelEncoder for train numbers
 │
 ├── scripts/                  # Data generation and scraping
-│   ├── generate_schedules.py # Generate realistic train schedule data
+│   ├── fetch_real_trains.py  # Real timetables (rappid.in + erail.in)
+│   ├── generate_schedules.py # (Old) estimated schedules from average speed
 │   ├── scrape_schedules.py   # (Original) Scrape from erail.in
 │   └── match_gates_to_trains.py # Geographic matching: gates <-> trains
 │
@@ -346,9 +347,17 @@ Stage 3: Runtime Status Calculation
   → OPEN / WARNING / CLOSED for each gate
 ```
 
-### 7.1 Stage 1: Schedule Generation (`scripts/generate_schedules.py`)
+### 7.1 Stage 1: Train Timetables
 
-This script generates realistic train schedules for 158 trains across Kerala's railway network.
+> **Update (20 Dec 2026):** `data/train_schedules.csv` now holds **real** timetables, made by `scripts/fetch_real_trains.py`:
+> 1. It finds the regular trains running between major Kerala stations using erail.in, along with each train's running days (a 7-digit string starting on Monday, e.g. `0101100` = Tue/Thu/Fri).
+> 2. It fetches each train's official scheduled time at every stop from the rappid.in running-status API.
+> 3. It matches station names to codes in `kerala_stations.csv` (normalized names, fuzzy matching, plus an alias list for spellings like "Trivandrum Cntl" → TVC). Stations outside Kerala keep an empty code.
+> 4. As a sanity check, no two consecutive stops may be farther apart in a straight line than by rail.
+>
+> The old generator below made times up from a start time and an average speed. Those times were 40 minutes to 7 hours off the real schedule, so it is kept only for reference.
+
+The original `scripts/generate_schedules.py` generated estimated schedules for 158 trains across Kerala's railway network.
 
 **How it works:**
 
@@ -958,8 +967,8 @@ pip install -r backend/requirements.txt
 ### 14.2 Generate Data (if missing)
 
 ```bash
-# Step 1: Generate train schedules
-python scripts/generate_schedules.py
+# Step 1: Fetch real train timetables (~6 minutes)
+python -m scripts.fetch_real_trains
 
 # Step 2: Match gates to trains (takes ~10 seconds)
 python scripts/match_gates_to_trains.py

@@ -1,6 +1,12 @@
 # Kerala Gate Watch
 
-Real-time status of 1,222 railway level crossings across Kerala. Know before you go — is the gate open, closing soon, or already closed?
+Estimated status of railway level crossings across Kerala, based on real train timetables adjusted with live train delays. Know before you go: is the gate likely open, closing soon, or closed?
+
+> **How accurate is it?** Nothing measures the gates directly. Status is worked out from when trains are due to pass:
+> - **Timetables are real:** official scheduled times for 307 trains (rappid.in), with running days from erail.in, fetched 20 Dec 2026.
+> - **Crossing times are estimated:** the timetable only lists stops, so the time a train passes a gate between two stops is interpolated.
+> - **Live delays** are added on top every 60 seconds.
+> - **Coverage:** 872 of the 1,222 gates are matched to trains. The rest show as UNKNOWN.
 
 ![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)
 ![Flask](https://img.shields.io/badge/Flask-2.x-000000?logo=flask)
@@ -16,11 +22,11 @@ Kerala has one of India's densest railway networks. Level crossings (where roads
 
 ## The Solution
 
-Kerala Gate Watch combines **train schedules**, **geographic matching**, and **ML-based delay prediction** to show the live status of every railway gate in Kerala.
+Kerala Gate Watch combines **train schedules**, **geographic matching**, and **ML-based delay prediction** to estimate the status of railway gates in Kerala.
 
 ### Features
 
-- **Live Map** — All 1,222 gates on an interactive map, color-coded by status (green/orange/red)
+- **Map** — All 1,222 gates on an interactive map, color-coded by status (green/orange/red)
 - **"Near Me"** — Find gates closest to your current location
 - **Gate Detail** — See exactly which trains are approaching and when they'll cross
 - **Search & Filter** — Find gates by name, district, or status
@@ -47,8 +53,8 @@ python -m venv venv
 source venv/bin/activate
 pip install -r backend/requirements.txt
 
-# 2. Generate data (first time only)
-python scripts/generate_schedules.py
+# 2. Data (already included; to refresh the timetables)
+python -m scripts.fetch_real_trains        # real timetables (~6 min)
 python scripts/match_gates_to_trains.py
 
 # 3. Train ML models (optional — app works without them)
@@ -94,7 +100,7 @@ python -m backend.app
 kerala_gates.csv ─────────────────────────────────────┐
 kerala_stations.csv ──┐                               │
                       ▼                               ▼
-            generate_schedules.py              SQLite Database
+            fetch_real_trains.py               SQLite Database
                       │                               ▲
                       ▼                               │
             train_schedules.csv                       │
@@ -134,14 +140,15 @@ kerala-gate-app/
 │   └── collect_closure_data.py   # Crowdsource real data from users
 │
 ├── scripts/
-│   ├── generate_schedules.py     # Generate train timetable data
+│   ├── fetch_real_trains.py      # Real timetables (rappid.in + erail.in)
+│   ├── generate_schedules.py     # (Old) Estimated timetables from average speed
 │   ├── match_gates_to_trains.py  # Geographic gate-to-train matching
 │   └── scrape_schedules.py       # (Alt) Scrape from erail.in
 │
 ├── data/
 │   ├── kerala_gates.csv          # 1,222 gate locations (OSM)
 │   ├── kerala_stations.csv       # 172 stations with coordinates
-│   ├── train_schedules.csv       # Generated train schedules
+│   ├── train_schedules.csv       # Real train timetables (fetched 20 Dec 2026)
 │   ├── gate_train_mapping.csv    # Gate ↔ train associations
 │   ├── historical_delays.csv     # Synthetic training data (v1 delay model)
 │   └── raw/                      # Original OpenStreetMap exports
@@ -194,6 +201,10 @@ Training details for the current model are in `ml/delay_model_report.txt`.
 ### Model 2 — Gate Closure Duration
 
 Predicts how long a gate stays closed based on train type, coaches, speed, and time of day. Falls back to physics-based estimation (`distance / speed`) when the model isn't available.
+
+> **Status: trained on synthetic data.**
+> The 5,000 training rows come from `generate_training_data()`: a physics estimate (train length plus a 200 m approach distance, divided by speed) with random noise added. No real closure durations have been recorded yet.
+> Users can report closures through `/api/report/closed` and `/api/report/opened`, which save to the `gate_closure_events` table. The training script reads `data/gate_closure_events.csv` and needs 100+ records before it stops using synthetic data, so those reports still need to be exported to that file.
 
 ---
 
