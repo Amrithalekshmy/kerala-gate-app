@@ -17,3 +17,12 @@ Railway station
 area["name"="Kerala"]["admin_level"="4"]->.kerala;
 node["railway"="station"](area.kerala);
 out body;
+
+
+Railway tracks (saved compact as rail_tracks.json)
+
+[out:json][timeout:300];
+way["railway"="rail"](8.1,74.8,12.9,77.5);
+out skel qt;
+>;
+out skel qt;

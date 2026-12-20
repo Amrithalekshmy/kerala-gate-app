@@ -3,16 +3,24 @@ Match railway gates to train routes.
 For each gate, find which trains pass through it and estimate crossing times.
 
 Algorithm:
-1. For each gate, find the two nearest stations on a railway line segment
-2. Verify the gate is between those stations (dot product projection check)
-3. For every train stopping at both stations consecutively, estimate crossing time
+1. Build consecutive station pairs from every train's stops (stops with no
+   known location are skipped, so the route joins across them)
+2. Follow the real OpenStreetMap track from one station to the next
+   (shortest path over data/raw/rail_tracks.json)
+3. A gate is on that stretch if it lies within 150 m of the path; its position
+   along the path gives the crossing time between the two stations' times
+4. If the track path can't be found, fall back to the straight line between
+   the stations (gate within 500 m)
 
 Output: data/gate_train_mapping.csv
 """
 
 import csv
+import heapq
+import json
 import math
 import os
+from collections import defaultdict
 from datetime import datetime, timedelta
 
 DATA_DIR = os.path.join(os.path.dirname(__file__), '..', 'data')
@@ -21,8 +29,16 @@ STATIONS_FILE = os.path.join(DATA_DIR, 'kerala_stations.csv')
 SCHEDULES_FILE = os.path.join(DATA_DIR, 'train_schedules.csv')
 OUTPUT_FILE = os.path.join(DATA_DIR, 'gate_train_mapping.csv')
 
-# A gate belongs to a railway line segment if within this distance (km)
-MAX_GATE_DISTANCE_KM = 0.5  # 500 meters
+TRACKS_FILE = os.path.join(DATA_DIR, 'raw', 'rail_tracks.json')
+
+# Straight-line fallback: gate within this distance of the station-to-station line (km)
+MAX_GATE_DISTANCE_KM = 0.5
+# Track path matching
+SNAP_KM = 1.0          # station must be this close to a track
+NEAR_PATH_KM = 0.15    # gate must be this close to the track path
+MAX_DETOUR = 1.8       # path may be at most this many times the timetable distance
+STEP_KM = 0.05         # path is sampled every 50 m when looking for gates
+GRID = 0.005           # grid cell size in degrees (about 550 m)
 
 
 def haversine(lat1, lon1, lat2, lon2):
@@ -161,6 +177,98 @@ def load_schedules():
     return trains
 
 
+def load_track_graph():
+    """Load OSM railway tracks as a graph: node -> [(neighbour, km)]."""
+    if not os.path.exists(TRACKS_FILE):
+        return None, None
+    with open(TRACKS_FILE, 'r', encoding='utf-8') as f:
+        data = json.load(f)
+    coords = {int(k): tuple(v) for k, v in data['nodes'].items()}
+    graph = defaultdict(list)
+    for way in data['ways']:
+        for a, b in zip(way, way[1:]):
+            if a in coords and b in coords:
+                d = haversine(*coords[a], *coords[b])
+                graph[a].append((b, d))
+                graph[b].append((a, d))
+    return graph, coords
+
+
+def build_grid(items):
+    """items: iterable of (key, lat, lon) -> dict cell -> [key]."""
+    grid = defaultdict(list)
+    for key, lat, lon in items:
+        grid[(int(lat // GRID), int(lon // GRID))].append(key)
+    return grid
+
+
+def nearby(grid, lat, lon, rings=1):
+    cy, cx = int(lat // GRID), int(lon // GRID)
+    for dy in range(-rings, rings + 1):
+        for dx in range(-rings, rings + 1):
+            yield from grid.get((cy + dy, cx + dx), ())
+
+
+def snap_to_track(lat, lon, node_grid, coords):
+    best, best_d = None, SNAP_KM
+    for n in nearby(node_grid, lat, lon, rings=2):
+        d = haversine(lat, lon, *coords[n])
+        if d < best_d:
+            best, best_d = n, d
+    return best
+
+
+def shortest_path(graph, start, goal, max_km):
+    """Dijkstra from start to goal, giving up beyond max_km. Returns node list."""
+    dist = {start: 0.0}
+    prev = {}
+    heap = [(0.0, start)]
+    while heap:
+        d, n = heapq.heappop(heap)
+        if n == goal:
+            path = [n]
+            while n in prev:
+                n = prev[n]
+                path.append(n)
+            return path[::-1]
+        if d > dist.get(n, 1e18) or d > max_km:
+            continue
+        for m, w in graph[n]:
+            nd = d + w
+            if nd < dist.get(m, 1e18):
+                dist[m] = nd
+                prev[m] = n
+                heapq.heappush(heap, (nd, m))
+    return None
+
+
+def gates_on_path(path, coords, gate_grid, gate_by_id):
+    """Return {gate_id: t} for gates within NEAR_PATH_KM of the path,
+    t = fraction of the path length where the gate lies."""
+    pts = [coords[n] for n in path]
+    seg_len = [haversine(*a, *b) for a, b in zip(pts, pts[1:])]
+    total = sum(seg_len)
+    if total <= 0:
+        return {}, 0.0
+
+    found = {}
+    walked = 0.0
+    for (a, b), length in zip(zip(pts, pts[1:]), seg_len):
+        steps = max(1, int(length / STEP_KM))
+        for k in range(steps + 1):
+            f = k / steps
+            lat = a[0] + (b[0] - a[0]) * f
+            lon = a[1] + (b[1] - a[1]) * f
+            along = walked + length * f
+            for gid in nearby(gate_grid, lat, lon):
+                g = gate_by_id[gid]
+                d = haversine(lat, lon, g['lat'], g['lon'])
+                if d <= NEAR_PATH_KM and (gid not in found or d < found[gid][0]):
+                    found[gid] = (d, along / total)
+        walked += length
+    return {gid: t for gid, (d, t) in found.items()}, total
+
+
 def build_station_lookup(stations):
     """Build a dict: station_code -> station info with lat/lon."""
     return {s['station_code']: s for s in stations if s['station_code']}
@@ -175,14 +283,13 @@ def find_consecutive_station_pairs(trains, station_lookup):
     """
     pairs = []
     for train_num, train_data in trains.items():
-        stops = train_data['stops']
+        stops = [st for st in train_data['stops'] if st['station_code'] in station_lookup]
         for i in range(len(stops) - 1):
             s1 = stops[i]
             s2 = stops[i + 1]
             s1_code = s1['station_code']
             s2_code = s2['station_code']
-
-            if s1_code not in station_lookup or s2_code not in station_lookup:
+            if s1_code == s2_code:
                 continue
 
             dep_time = parse_time(s1['departure_time'])
@@ -199,100 +306,90 @@ def find_consecutive_station_pairs(trains, station_lookup):
                 'departure_time': dep_time,
                 'arrival_time': arr_time,
                 'runs_on_days': train_data['runs_on_days'],
+                'schedule_km': abs(s2['distance_km'] - s1['distance_km']),
             })
     return pairs
 
 
+def segment_crossings(train_pair, t):
+    dep = train_pair['departure_time']
+    arr = train_pair['arrival_time']
+    travel_time = arr - dep
+    if travel_time < 0:
+        travel_time += 1440  # midnight crossing
+    return minutes_to_time_str(dep + t * travel_time)
+
+
 def match_gates_to_segments(gates, stations, station_lookup, pairs):
     """
-    For each gate, find which station-pair segments it belongs to,
-    then calculate estimated crossing times for all trains on those segments.
+    For each station-pair segment, find the gates on it (following the real
+    track where possible), then estimate crossing times for every train on it.
     """
-    # Group pairs by station pair for faster lookup
-    segment_trains = {}
+    segment_trains = defaultdict(list)
     for pair in pairs:
-        key = (pair['station1_code'], pair['station2_code'])
-        if key not in segment_trains:
-            segment_trains[key] = []
-        segment_trains[key].append(pair)
+        segment_trains[(pair['station1_code'], pair['station2_code'])].append(pair)
+    print(f"  {len(segment_trains)} unique station-pair segments with trains")
 
-    # Build list of unique station-pair segments with coordinates
-    segments = []
-    seen = set()
-    for pair in pairs:
-        s1 = pair['station1_code']
-        s2 = pair['station2_code']
-        # Normalize: use alphabetical order for dedup, but keep direction
-        key = (s1, s2)
-        if key not in seen:
-            seen.add(key)
-            if s1 in station_lookup and s2 in station_lookup:
-                segments.append({
-                    'station1_code': s1,
-                    'station2_code': s2,
-                    'lat1': station_lookup[s1]['lat'],
-                    'lon1': station_lookup[s1]['lon'],
-                    'lat2': station_lookup[s2]['lat'],
-                    'lon2': station_lookup[s2]['lon'],
-                })
+    graph, coords = load_track_graph()
+    if graph:
+        node_grid = build_grid((n, *coords[n]) for n in graph)
+        print(f"  Track graph: {len(graph)} nodes")
+    else:
+        print(f"  {TRACKS_FILE} not found, using straight lines only")
 
-    print(f"  {len(segments)} unique station-pair segments with trains")
+    gate_by_id = {g['gate_id']: g for g in gates}
+    gate_grid = build_grid((g['gate_id'], g['lat'], g['lon']) for g in gates)
 
     mappings = []
-    matched_gates = 0
+    matched = set()
+    seen = set()   # a gate right at a station touches both neighbouring stretches
+    via_track = via_line = 0
 
-    for gi, gate in enumerate(gates):
-        if (gi + 1) % 200 == 0:
-            print(f"  Processing gate {gi + 1}/{len(gates)}...")
+    for (s1, s2), trains_here in segment_trains.items():
+        a, b = station_lookup[s1], station_lookup[s2]
+        on_segment = None
 
-        gate_lat = gate['lat']
-        gate_lon = gate['lon']
+        if graph:
+            n1 = snap_to_track(a['lat'], a['lon'], node_grid, coords)
+            n2 = snap_to_track(b['lat'], b['lon'], node_grid, coords)
+            if n1 and n2 and n1 != n2:
+                straight = haversine(a['lat'], a['lon'], b['lat'], b['lon'])
+                sched = max(t['schedule_km'] for t in trains_here)
+                limit = max(sched, straight) * MAX_DETOUR + 2
+                path = shortest_path(graph, n1, n2, limit)
+                if path:
+                    on_segment, _ = gates_on_path(path, coords, gate_grid, gate_by_id)
+                    via_track += 1
 
-        # Find all segments this gate is close to
-        for seg in segments:
-            dist, t = point_to_segment_distance(
-                gate_lon, gate_lat,
-                seg['lon1'], seg['lat1'],
-                seg['lon2'], seg['lat2']
-            )
+        if on_segment is None:
+            via_line += 1
+            on_segment = {}
+            for gate in gates:
+                dist, t = point_to_segment_distance(
+                    gate['lon'], gate['lat'], a['lon'], a['lat'], b['lon'], b['lat'])
+                if dist <= MAX_GATE_DISTANCE_KM and 0.01 < t < 0.99:
+                    on_segment[gate['gate_id']] = t
 
-            if dist > MAX_GATE_DISTANCE_KM:
+        for gate_id, t in on_segment.items():
+            if t <= 0.0 or t >= 1.0:
                 continue
-
-            if t <= 0.01 or t >= 0.99:
-                # Gate is at the very edge — probably not between these stations
-                continue
-
-            # This gate is on this segment. Find all trains on this segment.
-            key = (seg['station1_code'], seg['station2_code'])
-            if key not in segment_trains:
-                continue
-
-            for train_pair in segment_trains[key]:
-                dep = train_pair['departure_time']
-                arr = train_pair['arrival_time']
-
-                # Handle midnight crossing
-                travel_time = arr - dep
-                if travel_time < 0:
-                    travel_time += 1440  # Add 24 hours
-
-                estimated_minutes = dep + t * travel_time
-                crossing_time = minutes_to_time_str(estimated_minutes)
-
+            matched.add(gate_id)
+            for train_pair in trains_here:
+                if (gate_id, train_pair['train_number']) in seen:
+                    continue
+                seen.add((gate_id, train_pair['train_number']))
                 mappings.append({
-                    'gate_id': gate['gate_id'],
+                    'gate_id': gate_id,
                     'train_number': train_pair['train_number'],
                     'train_name': train_pair['train_name'],
-                    'estimated_crossing_time': crossing_time,
-                    'prev_station_code': seg['station1_code'],
-                    'next_station_code': seg['station2_code'],
+                    'estimated_crossing_time': segment_crossings(train_pair, t),
+                    'prev_station_code': s1,
+                    'next_station_code': s2,
                     'runs_on_days': train_pair['runs_on_days'],
                 })
 
-            matched_gates += 1
-
-    return mappings, matched_gates
+    print(f"  Segments matched along track: {via_track}, straight-line fallback: {via_line}")
+    return mappings, len(matched)
 
 
 def main():

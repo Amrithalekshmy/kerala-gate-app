@@ -26,7 +26,7 @@ This document explains every part of this project in detail — the architecture
 
 ## 1. What This Project Does
 
-Kerala Gate Watch is a web application that shows the **estimated** status of railway level crossings (gates) across Kerala, based on real train timetables adjusted with live delays. **872 of the 1,222 gates** are matched to trains; the rest show as UNKNOWN. For each gate, it tells you:
+Kerala Gate Watch is a web application that shows the **estimated** status of railway level crossings (gates) across Kerala, based on real train timetables adjusted with live delays. **1,130 of the 1,222 gates** are matched to trains; the other 92 show as UNKNOWN. For each gate, it tells you:
 
 - Is the gate **OPEN** (you can pass), **WARNING** (a train is approaching, gate will close soon), **CLOSED** (a train is crossing right now), or **UNKNOWN** (no trains matched to this gate)?
 - Which train is approaching and when will it cross?
@@ -139,7 +139,7 @@ When the app starts, `load_all_data()` reads four CSV files and inserts them int
 kerala_gates.csv      → gates table        (1,222 rows)
 kerala_stations.csv   → stations table     (172 rows)
 train_schedules.csv   → train_schedules    (5,360 rows)
-gate_train_mapping.csv→ gate_train_mapping (32,652 rows)
+gate_train_mapping.csv→ gate_train_mapping (124,637 rows)
 ```
 
 The CSV loading uses `csv.DictReader` to read each row as a dictionary, then inserts with parameterized queries (`?` placeholders) to prevent SQL injection.
@@ -833,12 +833,23 @@ estimated_crossing = dep + t * travel_time     # e.g., dep + 0.4 * 30 = dep + 12
 
 This assumes the train moves at constant speed between stations — not perfectly accurate, but good enough.
 
-### 12.5 Why 500 Meters?
+### 12.5 Following the Real Track (current method)
 
-The `MAX_GATE_DISTANCE_KM = 0.5` threshold is a tradeoff:
-- **Too small** (100m): would miss gates that are slightly off the geometric line between stations (railways curve)
-- **Too large** (2km): would match gates on nearby parallel roads or other railway lines
-- **500m**: catches gates on curves while avoiding false matches
+The straight line above is now only a fallback. Railways curve, so a gate on a
+bend can be 0.5–1.5 km from the straight line between two stations, and the
+first version left 350 gates unmatched that way. The matcher now:
+
+1. Loads the actual track shapes from OpenStreetMap (`data/raw/rail_tracks.json`)
+   as a graph of track points.
+2. Snaps each station to the nearest track point (within 1 km).
+3. Finds the shortest path along the track from one station to the next
+   (Dijkstra), refusing paths much longer than the timetable distance.
+4. Walks the path every 50 m; any gate within 150 m of it is on that stretch.
+   `t` is how far along the path the gate is, so curves no longer distort it.
+
+Stops with no known location are skipped, so a route joins across them instead
+of breaking. This raised coverage from 872 to 1,130 gates. Only 12 of 512
+station pairs still use the straight line.
 
 ### 12.6 The Edge Exclusion
 

@@ -3,10 +3,10 @@
 Estimated status of railway level crossings across Kerala, based on real train timetables adjusted with live train delays. Know before you go: is the gate likely open, closing soon, or closed?
 
 > **How accurate is it?** Nothing measures the gates directly. Status is worked out from when trains are due to pass:
-> - **Timetables are real:** official scheduled times for 315 trains (rappid.in), with running days from erail.in, fetched 20 Dec 2026. 307 of them pass at least one matched gate. The other 8, mostly on the Shoranur–Nilambur and Alappuzha–Ernakulam lines, have no gates matched yet.
+> - **Timetables are real:** official scheduled times for 315 trains (rappid.in), with running days from erail.in, fetched 20 Dec 2026. All 315 pass at least one matched gate.
 > - **Crossing times are estimated:** the timetable only lists stops, so the time a train passes a gate between two stops is interpolated.
 > - **Live delays** are added on top every 60 seconds.
-> - **Coverage:** 872 of the 1,222 gates are matched to trains. The other 350 show as UNKNOWN (grey).
+> - **Coverage:** 1,130 of the 1,222 gates are matched to trains by following the real track shape from OpenStreetMap. The other 92 show as UNKNOWN (grey): they are on goods lines, sidings or a second track alignment (around Walayar and Kochi) that no timetabled train is routed along, or are tagged off the track in OpenStreetMap.
 
 ![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)
 ![Flask](https://img.shields.io/badge/Flask-2.x-000000?logo=flask)
@@ -162,6 +162,7 @@ kerala-gate-app/
 │   └── raw/                      # Original OpenStreetMap exports
 │       ├── gates_raw.geojson
 │       ├── stations_raw.geojson
+│       ├── rail_tracks.json      # Track shapes, used to follow the line between stations
 │       └── overpass_queries.txt  # Overpass queries used to export them
 │
 ├── .github/workflows/
