@@ -113,10 +113,22 @@ def fetch_live_status(train_number):
         if actual_time and not stn.get("halt") == "Destination":
             last_reported_idx = i
 
-    # Determine train's current position
-    if current_idx >= 0:
-        position_idx = current_idx
-    elif last_reported_idx >= 0:
+    # Where the train really is. Running trains rarely carry a current-station
+    # flag, only a message like "Crossed Kollam Jn at 13:22"; every later
+    # station's time is just a projection, so it can't be the position.
+    crossed_idx = current_idx
+    if crossed_idx < 0:
+        crossed = re.match(r"Crossed (.+?) at \d", message or "")
+        if crossed:
+            name = crossed.group(1).strip().lower()
+            for i, s in enumerate(stations):
+                if s["station_name"].strip().lower() == name:
+                    crossed_idx = i
+                    break
+
+    if crossed_idx >= 0:
+        position_idx = crossed_idx
+    elif message and last_reported_idx >= 0:
         position_idx = last_reported_idx
     else:
         position_idx = -1
@@ -156,21 +168,9 @@ def fetch_live_status(train_number):
         _cache[train_number] = result
 
     # Save real delay observations for model training.
-    # Only stations up to the API's "current station" — later ones are projections.
-    # Running trains often have no current-station flag, only a message
-    # like "Crossed Kollam Jn at 13:22" — use that station as the cutoff.
-    log_idx = current_idx
-    if log_idx < 0:
-        crossed = re.match(r"Crossed (.+?) at \d", message or "")
-        if crossed:
-            name = crossed.group(1).strip().lower()
-            for i, s in enumerate(stations):
-                if s["station_name"].strip().lower() == name:
-                    log_idx = i
-                    break
-
+    # Only stations up to the last crossed one; later ones are projections.
     try:
-        log_observations(train_number, stations, log_idx)
+        log_observations(train_number, stations, crossed_idx)
     except Exception as e:
         print(f"  Could not log delay observations for {train_number}: {e}")
 

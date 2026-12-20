@@ -5,13 +5,19 @@ based on train schedules and current time.
 """
 
 import math
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from backend.database import get_db
-from backend.live_status import get_train_delay
+from backend.live_status import get_train_delay, fetch_live_status
 
 # Status thresholds (minutes)
 CLOSED_THRESHOLD = 5       # Train 0-5 min away -> CLOSED
 WARNING_THRESHOLD = 15     # Train 5-15 min away -> WARNING
+
+# Only ask the live API about trains scheduled near now: up to 4 h ago
+# (very late trains) and up to the warning window ahead
+LIVE_WINDOW_PAST = 240
+LIVE_WORKERS = 4
 
 # Day name mapping: Python weekday (0=Mon) to schedule day position
 DAY_MAP = {0: 'M', 1: 'T', 2: 'W', 3: 'T', 4: 'F', 5: 'S', 6: 'S'}
@@ -55,6 +61,21 @@ def haversine(lat1, lon1, lat2, lon2):
     return R * c
 
 
+def minutes_diff(a, b):
+    """a - b in minutes, wrapped into -720..720 across midnight."""
+    d = a - b
+    if d < -720:
+        d += 1440
+    elif d > 720:
+        d -= 1440
+    return d
+
+
+def needs_live_delay(crossing_minutes, current_minutes):
+    d = minutes_diff(crossing_minutes, current_minutes)
+    return -LIVE_WINDOW_PAST <= d <= WARNING_THRESHOLD
+
+
 def calculate_gate_status(gate_id, now=None, skip_live=False):
     """
     Calculate the current status for a single gate.
@@ -96,7 +117,9 @@ def calculate_gate_status(gate_id, now=None, skip_live=False):
             continue
 
         # Adjust for live delay from Indian Railways API (skip during initial startup)
-        live_delay = 0 if skip_live else get_train_delay(row['train_number'])
+        live_delay = 0
+        if not skip_live and needs_live_delay(crossing_minutes, current_minutes):
+            live_delay = get_train_delay(row['train_number'])
         adjusted_crossing = crossing_minutes + live_delay
 
         # Time until this train crosses the gate (with live delay applied)
@@ -178,9 +201,34 @@ def calculate_all_gate_statuses(now=None, skip_live=False):
 _status_cache = {}
 
 
+def prefetch_live_delays(now):
+    """Fetch live status of every train near a gate right now, in parallel,
+    so the full refresh finishes well inside the 60 s schedule."""
+    current_minutes = now.hour * 60 + now.minute
+    conn = get_db()
+    rows = conn.execute('''
+        SELECT DISTINCT train_number, estimated_crossing_time, runs_on_days
+        FROM gate_train_mapping
+    ''').fetchall()
+    conn.close()
+
+    trains = set()
+    for row in rows:
+        crossing = parse_time_to_minutes(row['estimated_crossing_time'])
+        if (crossing is not None and train_runs_today(row['runs_on_days'], now)
+                and needs_live_delay(crossing, current_minutes)):
+            trains.add(row['train_number'])
+
+    with ThreadPoolExecutor(max_workers=LIVE_WORKERS) as pool:
+        list(pool.map(fetch_live_status, trains))
+    return len(trains)
+
+
 def refresh_status_cache(skip_live=False):
     """Recalculate all gate statuses and update the cache."""
     global _status_cache
+    if not skip_live:
+        prefetch_live_delays(datetime.now())
     now = datetime.now()
     _status_cache = calculate_all_gate_statuses(now, skip_live=skip_live)
     print(f"[{now.strftime('%H:%M:%S')}] Status cache refreshed — "
