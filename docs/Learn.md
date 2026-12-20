@@ -26,9 +26,9 @@ This document explains every part of this project in detail — the architecture
 
 ## 1. What This Project Does
 
-Kerala Gate Watch is a web application that shows the real-time status of **1,222 railway level crossings (gates)** across Kerala. For each gate, it tells you:
+Kerala Gate Watch is a web application that shows the **estimated** status of railway level crossings (gates) across Kerala, based on real train timetables adjusted with live delays. **872 of the 1,222 gates** are matched to trains; the rest show as UNKNOWN. For each gate, it tells you:
 
-- Is the gate **OPEN** (you can pass), **WARNING** (a train is approaching, gate will close soon), or **CLOSED** (a train is crossing right now)?
+- Is the gate **OPEN** (you can pass), **WARNING** (a train is approaching, gate will close soon), **CLOSED** (a train is crossing right now), or **UNKNOWN** (no trains matched to this gate)?
 - Which train is approaching and when will it cross?
 - How long will the gate stay closed?
 
@@ -659,7 +659,7 @@ Once enough data is collected:
 ```python
 def export_training_data():
     # Write completed events to gate_closure_events.csv
-    # Then retrain: python ml/train_closure_model.py
+    # Then retrain: python -m ml.train_closure_model
 ```
 
 The closure model checks for crowdsourced data first and falls back to synthetic:
@@ -971,11 +971,11 @@ pip install -r backend/requirements.txt
 python -m scripts.fetch_real_trains
 
 # Step 2: Match gates to trains (takes ~10 seconds)
-python scripts/match_gates_to_trains.py
+python -m scripts.match_gates_to_trains
 
 # Optional: Train/retrain ML models
-python ml/train_delay_model.py
-python ml/train_closure_model.py
+python -m ml.train_delay_model
+python -m ml.train_closure_model
 ```
 
 ### 14.3 Run the App

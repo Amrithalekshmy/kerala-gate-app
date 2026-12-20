@@ -3,10 +3,10 @@
 Estimated status of railway level crossings across Kerala, based on real train timetables adjusted with live train delays. Know before you go: is the gate likely open, closing soon, or closed?
 
 > **How accurate is it?** Nothing measures the gates directly. Status is worked out from when trains are due to pass:
-> - **Timetables are real:** official scheduled times for 307 trains (rappid.in), with running days from erail.in, fetched 20 Dec 2026.
+> - **Timetables are real:** official scheduled times for 315 trains (rappid.in), with running days from erail.in, fetched 20 Dec 2026. 307 of them pass at least one matched gate. The other 8, mostly on the Shoranur–Nilambur and Alappuzha–Ernakulam lines, have no gates matched yet.
 > - **Crossing times are estimated:** the timetable only lists stops, so the time a train passes a gate between two stops is interpolated.
 > - **Live delays** are added on top every 60 seconds.
-> - **Coverage:** 872 of the 1,222 gates are matched to trains. The rest show as UNKNOWN.
+> - **Coverage:** 872 of the 1,222 gates are matched to trains. The other 350 show as UNKNOWN (grey).
 
 ![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)
 ![Flask](https://img.shields.io/badge/Flask-2.x-000000?logo=flask)
@@ -26,7 +26,7 @@ Kerala Gate Watch combines **train schedules**, **geographic matching**, and **M
 
 ### Features
 
-- **Map** — All 1,222 gates on an interactive map, color-coded by status (green/orange/red)
+- **Map** — All 1,222 gates on an interactive map, color-coded by status (green/orange/red, grey for unknown)
 - **"Near Me"** — Find gates closest to your current location
 - **Gate Detail** — See exactly which trains are approaching and when they'll cross
 - **Search & Filter** — Find gates by name, district, or status
@@ -40,6 +40,7 @@ Kerala Gate Watch combines **train schedules**, **geographic matching**, and **M
 | **OPEN** | No approaching train | > 15 min to next train |
 | **WARNING** | Train approaching | 5–15 min to next train |
 | **CLOSED** | Train at gate | 0–5 min to next train |
+| **UNKNOWN** | No trains matched to this gate | — |
 
 ---
 
@@ -55,11 +56,11 @@ pip install -r backend/requirements.txt
 
 # 2. Data (already included; to refresh the timetables)
 python -m scripts.fetch_real_trains        # real timetables (~6 min)
-python scripts/match_gates_to_trains.py
+python -m scripts.match_gates_to_trains
 
 # 3. Train ML models (optional — app works without them)
-python ml/train_delay_model.py
-python ml/train_closure_model.py
+python -m ml.train_delay_model
+python -m ml.train_closure_model
 
 # 4. Run
 python -m backend.app
@@ -188,7 +189,7 @@ Every time the app fetches a train's live running status (rappid.in), `backend/d
 To retrain:
 
 ```bash
-python ml/train_delay_model.py
+python -m ml.train_delay_model
 ```
 
 The script uses real data once there are at least **2,000 observations over 7 days**, and falls back to synthetic data otherwise. With real data it:
