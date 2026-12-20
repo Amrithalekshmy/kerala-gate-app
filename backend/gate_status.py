@@ -55,10 +55,11 @@ def haversine(lat1, lon1, lat2, lon2):
     return R * c
 
 
-def calculate_gate_status(gate_id, now=None):
+def calculate_gate_status(gate_id, now=None, skip_live=False):
     """
     Calculate the current status for a single gate.
     Returns dict with status, next_train info, and upcoming trains list.
+    If skip_live=True, skip fetching live delay from the API (faster startup).
     """
     if now is None:
         now = datetime.now()
@@ -93,8 +94,8 @@ def calculate_gate_status(gate_id, now=None):
         if crossing_minutes is None:
             continue
 
-        # Adjust for live delay from Indian Railways API
-        live_delay = get_train_delay(row['train_number'])
+        # Adjust for live delay from Indian Railways API (skip during initial startup)
+        live_delay = 0 if skip_live else get_train_delay(row['train_number'])
         adjusted_crossing = crossing_minutes + live_delay
 
         # Time until this train crosses the gate (with live delay applied)
@@ -148,10 +149,11 @@ def calculate_gate_status(gate_id, now=None):
     }
 
 
-def calculate_all_gate_statuses(now=None):
+def calculate_all_gate_statuses(now=None, skip_live=False):
     """
     Calculate status for all gates.
     Returns dict: gate_id -> status info.
+    If skip_live=True, skip fetching live delay (for fast startup).
     """
     if now is None:
         now = datetime.now()
@@ -166,7 +168,7 @@ def calculate_all_gate_statuses(now=None):
 
     statuses = {}
     for gate_id in gate_ids:
-        statuses[gate_id] = calculate_gate_status(gate_id, now)
+        statuses[gate_id] = calculate_gate_status(gate_id, now, skip_live=skip_live)
 
     return statuses
 
@@ -175,11 +177,11 @@ def calculate_all_gate_statuses(now=None):
 _status_cache = {}
 
 
-def refresh_status_cache():
+def refresh_status_cache(skip_live=False):
     """Recalculate all gate statuses and update the cache."""
     global _status_cache
     now = datetime.now()
-    _status_cache = calculate_all_gate_statuses(now)
+    _status_cache = calculate_all_gate_statuses(now, skip_live=skip_live)
     print(f"[{now.strftime('%H:%M:%S')}] Status cache refreshed — "
           f"{sum(1 for s in _status_cache.values() if s['status'] == 'CLOSED')} closed, "
           f"{sum(1 for s in _status_cache.values() if s['status'] == 'WARNING')} warning")

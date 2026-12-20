@@ -319,8 +319,9 @@ def create_app():
     print("Loading ML models...")
     load_models()
 
-    # Initial status calculation
-    refresh_status_cache()
+    # Initial status calculation (skip live API calls for fast startup;
+    # the scheduler will fetch live delays within 60 seconds)
+    refresh_status_cache(skip_live=True)
 
     # Schedule status refresh every 60 seconds
     scheduler = BackgroundScheduler()
