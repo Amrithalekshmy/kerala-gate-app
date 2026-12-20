@@ -1,6 +1,6 @@
 """
 Gate status calculation logic.
-Determines whether each gate is OPEN, WARNING, or CLOSED
+Determines whether each gate is OPEN, WARNING, CLOSED or UNKNOWN
 based on train schedules and current time.
 """
 
@@ -81,7 +81,8 @@ def calculate_gate_status(gate_id, now=None, skip_live=False):
     rows = cursor.fetchall()
     conn.close()
 
-    status = 'OPEN'
+    # No trains matched to this gate: we can't say anything about it
+    status = 'OPEN' if rows else 'UNKNOWN'
     next_train = None
     minutes_until_closing = None
     upcoming_trains = []
