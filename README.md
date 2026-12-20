@@ -51,18 +51,15 @@ Kerala Gate Watch combines **train schedules**, **geographic matching**, and **M
 git clone https://github.com/Amrithalekshmy/kerala-gate-app.git
 cd kerala-gate-app
 python -m venv venv
-source venv/bin/activate
+source venv/bin/activate        # Windows: venv\Scripts\activate
 pip install -r backend/requirements.txt
 
 # 2. Data (already included; to refresh the timetables)
 python -m scripts.fetch_real_trains        # real timetables (~6 min)
 python -m scripts.match_gates_to_trains
 
-# 3. Train ML models (optional — app works without them)
-python -m ml.train_delay_model
-python -m ml.train_closure_model
-
-# 4. Run
+# 3. Run (on first run, the ML models are trained automatically,
+#    using the real delay dataset downloaded from the `data` branch)
 python -m backend.app
 # Open http://127.0.0.1:5000
 ```
@@ -115,6 +112,15 @@ kerala_stations.csv ──┐                               │
 
 ---
 
+## Open Dataset: Kerala Train Delays
+
+A by-product of this project is a growing, public dataset of **real station-by-station train delays** in Kerala, collected every 3 hours since 20 Dec 2026.
+
+- **Download:** [delay_observations.csv](https://raw.githubusercontent.com/Amrithalekshmy/kerala-gate-app/data/delay_observations.csv)
+- **Columns and limitations:** see the [`data` branch README](https://github.com/Amrithalekshmy/kerala-gate-app/tree/data)
+
+---
+
 ## Project Structure
 
 ```
@@ -142,6 +148,7 @@ kerala-gate-app/
 │
 ├── scripts/
 │   ├── fetch_real_trains.py      # Real timetables (rappid.in + erail.in)
+│   ├── collect_delays.py         # Collect real delays into the open dataset
 │   ├── generate_schedules.py     # (Old) Estimated timetables from average speed
 │   ├── match_gates_to_trains.py  # Geographic gate-to-train matching
 │   └── scrape_schedules.py       # (Alt) Scrape from erail.in
@@ -156,6 +163,9 @@ kerala-gate-app/
 │       ├── gates_raw.geojson
 │       ├── stations_raw.geojson
 │       └── overpass_queries.txt  # Overpass queries used to export them
+│
+├── .github/workflows/
+│   └── collect-delays.yml        # Runs collect_delays.py every 3 hours
 │
 └── docs/
     ├── Learn.md                  # Full project walkthrough & explanation
@@ -184,9 +194,12 @@ On synthetic data the model does **not** beat the simple baseline. That's expect
 
 #### Collecting real delay data
 
-Every time the app fetches a train's live running status (rappid.in), `backend/delay_logger.py` saves the actual delay at each station the train has already passed into the `delay_observations` table. Stations ahead of the train are skipped, because those times are only projections. Check progress at `/api/model/info`.
+Real delays are collected in two ways. Both save the delay at each station the train has **already passed** (stations ahead of the train only have projected times):
 
-To retrain:
+1. **Automatically, every 3 hours, on GitHub Actions** ([workflow](.github/workflows/collect-delays.yml)). `scripts/collect_delays.py` fetches all ~315 trains and publishes the result as an open dataset on the [`data` branch](https://github.com/Amrithalekshmy/kerala-gate-app/tree/data). This doesn't need anyone's computer to be on.
+2. **While the app runs.** Every live-status fetch is also saved to the local `delay_observations` table (`backend/delay_logger.py`). Check progress at `/api/model/info`.
+
+To retrain (it downloads the dataset if `data/delay_observations.csv` is missing):
 
 ```bash
 python -m ml.train_delay_model
