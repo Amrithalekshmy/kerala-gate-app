@@ -84,7 +84,10 @@ kerala-gate-app/
 │   ├── train_schedules.csv   # Generated train timetable data
 │   ├── gate_train_mapping.csv# Which trains cross which gates
 │   ├── historical_delays.csv # Training data for delay model
-│   └── railway.db            # SQLite database (created at runtime)
+│   ├── railway.db            # SQLite database (created at runtime)
+│   └── raw/                  # Original OpenStreetMap GeoJSON exports + Overpass queries
+│
+├── docs/                     # This file and the original build plan
 │
 └── venv/                     # Python virtual environment
 ```
@@ -435,7 +438,9 @@ is_express                0.0009   ← Almost irrelevant
 
 ### 8.5 Training Data
 
-The training data (`data/historical_delays.csv`) is synthetic — generated with realistic delay patterns:
+The v1 training data (`data/historical_delays.csv`) is synthetic. Because of that, the metrics above only show that the pipeline works, not how accurate the model is on real trains. See "Collecting real delay data" below for how real data is now being collected.
+
+The synthetic data is generated with realistic delay patterns:
 
 ```python
 # Base delay follows an exponential distribution
@@ -451,6 +456,18 @@ if 7 <= scheduled_hour <= 10 or 17 <= scheduled_hour <= 20:
 ```
 
 **Why exponential distribution?** Most trains are close to on time (small delays), but a few are extremely late (long tail). This matches real-world delay data. The exponential distribution captures this "most are small, a few are huge" pattern.
+
+#### Collecting real delay data
+
+The app already calls the rappid.in live running status API for each train. Every response lists each station with its scheduled time, actual time, delay and distance from origin. Those are the same features the model uses.
+
+`backend/delay_logger.py` saves one row per train, per station, per day into the `delay_observations` table. Only stations up to the train's current station are saved, because later stations only have projected times. `prev_station_delay` is the delay at the station before.
+
+`ml/train_delay_model.py` then:
+- uses real observations once there are at least 2,000 rows over 7 days, and otherwise falls back to synthetic data with a clear warning
+- splits real data by date (train on earlier days, test on the latest days) so the same trip never appears in both training and test sets
+- compares the model with a baseline ("delay = previous station's delay"), since the model is only useful if it beats that
+- writes `ml/delay_model_meta.json` with the training date, data source, date range and metrics, which the app shows at `/api/model/info` and on the gate and search pages
 
 ### 8.6 Model Evaluation
 
@@ -981,7 +998,7 @@ python -m backend.app
 - **More gate data**: Add gate type (manned/unmanned), number of tracks, road traffic volume
 
 ### ML Improvements
-- **Real delay data**: Replace synthetic data with actual Indian Railways delay records from data.gov.in
+- **Real delay data**: In progress. `backend/delay_logger.py` saves real delays from live running status, and the model switches to real data once enough has been collected (see section 8.5)
 - **More features**: Add weather data (API), festival/holiday flags, special train flags
 - **Model upgrade**: Try gradient boosting (XGBoost/LightGBM) which often outperforms Random Forest on tabular data
 - **Online learning**: Update the model with each new delay observation instead of batch retraining

@@ -41,7 +41,7 @@ Kerala Gate Watch combines **train schedules**, **geographic matching**, and **M
 
 ```bash
 # 1. Clone and setup
-git clone https://github.com/amrithalekshmyg/kerala-gate-app.git
+git clone https://github.com/Amrithalekshmy/kerala-gate-app.git
 cd kerala-gate-app
 python -m venv venv
 source venv/bin/activate
@@ -116,6 +116,8 @@ kerala-gate-app/
 │   ├── app.py              # Flask server, API endpoints, startup
 │   ├── database.py         # SQLite schema, CSV loading
 │   ├── gate_status.py      # OPEN/WARNING/CLOSED calculation
+│   ├── live_status.py      # Live running status (rappid.in)
+│   ├── delay_logger.py     # Saves real observed delays for training
 │   └── ml_predict.py       # Load models, predict delay & closure
 │
 ├── frontend/
@@ -127,6 +129,7 @@ kerala-gate-app/
 │
 ├── ml/
 │   ├── train_delay_model.py      # Model 1: predict train delays
+│   ├── delay_model_meta.json     # Training date, data source, metrics
 │   ├── train_closure_model.py    # Model 2: predict closure duration
 │   └── collect_closure_data.py   # Crowdsource real data from users
 │
@@ -140,9 +143,15 @@ kerala-gate-app/
 │   ├── kerala_stations.csv       # 172 stations with coordinates
 │   ├── train_schedules.csv       # Generated train schedules
 │   ├── gate_train_mapping.csv    # Gate ↔ train associations
-│   └── historical_delays.csv     # Training data for delay model
+│   ├── historical_delays.csv     # Synthetic training data (v1 delay model)
+│   └── raw/                      # Original OpenStreetMap exports
+│       ├── gates_raw.geojson
+│       ├── stations_raw.geojson
+│       └── overpass_queries.txt  # Overpass queries used to export them
 │
-└── Learn.md                # Full project walkthrough & explanation
+└── docs/
+    ├── Learn.md                  # Full project walkthrough & explanation
+    └── Plan.md                   # Original build plan
 ```
 
 ---
@@ -153,16 +162,34 @@ kerala-gate-app/
 
 Predicts how many minutes late a train will be, using a **Random Forest Regressor** (100 trees).
 
-| Feature | Importance |
-|---------|-----------|
-| Previous station delay | 91.7% |
-| Distance from origin | 2.7% |
-| Scheduled hour | 1.6% |
-| Train number | 1.6% |
-| Month (monsoon effect) | 1.3% |
-| Day of week | 0.9% |
+> **Status (last trained 20 Dec 2026): trained on synthetic data.**
+> The numbers below show that the pipeline works. They do **not** show real-world accuracy.
+> Real delay data has been collected since 20 Dec 2026 (see below), and the model will be retrained on it.
 
-**Performance**: MAE = 5.0 min, R² = 0.799
+| Metric (synthetic test set) | Value |
+|---|---|
+| MAE | 5.0 min |
+| Baseline MAE (delay = previous station's delay) | 5.0 min |
+| R² | 0.799 |
+
+On synthetic data the model does **not** beat the simple baseline. That's expected: the synthetic generator makes the delay mostly a copy of the previous station's delay. Whether the extra features (time of day, month, train, distance) help on real trains is what the real data will show.
+
+#### Collecting real delay data
+
+Every time the app fetches a train's live running status (rappid.in), `backend/delay_logger.py` saves the actual delay at each station the train has already passed into the `delay_observations` table. Stations ahead of the train are skipped, because those times are only projections. Check progress at `/api/model/info`.
+
+To retrain:
+
+```bash
+python ml/train_delay_model.py
+```
+
+The script uses real data once there are at least **2,000 observations over 7 days**, and falls back to synthetic data otherwise. With real data it:
+- tests on the most recent days (a time-based split), not a random sample
+- reports the baseline MAE next to the model's MAE
+- writes `ml/delay_model_meta.json` (training date, data source, date range, metrics). The gate and search pages show this as a note.
+
+Training details for the current model are in `ml/delay_model_report.txt`.
 
 ### Model 2 — Gate Closure Duration
 
@@ -180,6 +207,7 @@ Predicts how long a gate stays closed based on train type, coaches, speed, and t
 | GET | `/api/trains/<number>/position` | Train position and upcoming gates |
 | GET | `/api/stats` | Dashboard statistics |
 | GET | `/api/predict/delay?train=16301` | ML delay prediction |
+| GET | `/api/model/info` | Model training date, data source, real delays collected |
 | POST | `/api/report/closed` | Report gate closure (crowdsource) |
 | POST | `/api/report/opened` | Report gate opening (crowdsource) |
 
