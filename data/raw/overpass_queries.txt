@@ -1,0 +1,19 @@
+Railway crossing
+
+
+[out:json][timeout:90];
+area["name"="Kerala"]["admin_level"="4"]->.kerala;
+(
+  node["railway"="level_crossing"](area.kerala);
+);
+out body;
+way(around:30)["highway"]["name"](area.kerala);
+out body;
+
+
+Railway station
+
+[out:json][timeout:60];
+area["name"="Kerala"]["admin_level"="4"]->.kerala;
+node["railway"="station"](area.kerala);
+out body;
