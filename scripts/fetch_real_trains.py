@@ -1,16 +1,26 @@
 """
-Fetch real Kerala train data from erail.in and rappid.in APIs.
-Produces data/train_schedules.csv with verified, accurate schedules.
+Fetch real Kerala train timetables.
+
+  - erail.in   : which trains run through Kerala, and on which days
+  - rappid.in  : each train's official scheduled time at every halt
+
+Station names from rappid.in are matched to codes in kerala_stations.csv.
+Stations outside Kerala keep an empty code (the gate matcher skips them).
 
 Usage:
-    python -m scripts.fetch_real_trains
+    python -m scripts.fetch_real_trains              # writes data/train_schedules.csv
+    python -m scripts.fetch_real_trains --out x.csv  # write somewhere else
 """
 
-import requests
+import argparse
 import csv
-import re
-import time
+import difflib
 import os
+import re
+import sys
+import time
+
+import requests
 
 DATA_DIR = os.path.join(os.path.dirname(__file__), '..', 'data')
 STATIONS_FILE = os.path.join(DATA_DIR, 'kerala_stations.csv')
@@ -19,6 +29,12 @@ OUTPUT_FILE = os.path.join(DATA_DIR, 'train_schedules.csv')
 ERAIL_BASE = 'https://erail.in/rail/getTrains.aspx'
 RAPPID_BASE = 'https://rappid.in/apis/train.php'
 HEADERS = {'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36'}
+
+FIELDNAMES = [
+    'train_number', 'train_name', 'station_code', 'station_name',
+    'arrival_time', 'departure_time', 'distance_km',
+    'day_of_journey', 'runs_on_days',
+]
 
 # Major Kerala station pairs to search for trains
 STATION_PAIRS = [
@@ -46,52 +62,92 @@ STATION_PAIRS = [
     ('TVC', 'NCJ'), ('NCJ', 'TVC'),
 ]
 
+# rappid.in spellings that fuzzy matching gets wrong or can't find
+NAME_ALIASES = {
+    'Trivandrum Cntl': 'TVC',
+    'Trivandrum Pett': 'TVP',
+    'Trivandrumnorth': 'TVCN',
+    'Trivandrum North': 'TVCN',
+    'Alleppey': 'ALLP',
+    'Angamali': 'AFK',
+    'Ettumanur': 'ETM',
+    'Vaikom': 'VARD',
+    'Auvaneswsarem': 'AVS',
+    'Cannanore South': 'CS',
+    'Cheppad Halt': 'CHPD',
+    # Look-alike names outside Kerala, or different stations: no code
+    'Kundapura': '',
+    'Pugalur': '',
+    'Thiruvananthapuram South': '',
+}
+
+
+def _aliases():
+    return {normalize(k): v for k, v in NAME_ALIASES.items()}
+
+
+def normalize(name):
+    name = name.lower()
+    name = re.sub(r'\(.*?\)|railway station', '', name)
+    name = re.sub(r'\bjunction\b', 'jn', name)
+    name = re.sub(r'\bjn\.?', 'jn', name)
+    return re.sub(r'[^a-z]', '', name)
+
 
 def load_kerala_stations():
-    """Load Kerala station codes from CSV."""
-    stations = set()
-    with open(STATIONS_FILE, 'r') as f:
+    """station name (normalized) -> station_code."""
+    by_name = {}
+    with open(STATIONS_FILE, 'r', encoding='utf-8') as f:
         for row in csv.DictReader(f):
-            stations.add(row['station_code'].strip())
-    return stations
+            code = row['station_code'].strip()
+            if code:  # skip metro stops etc. that have no railway code
+                by_name[normalize(row['station_name'])] = code
+    return by_name
+
+
+_ALIASES = None
+
+
+def resolve_code(station_name, by_name):
+    global _ALIASES
+    if _ALIASES is None:
+        _ALIASES = _aliases()
+    key = normalize(station_name)
+    if key in _ALIASES:
+        return _ALIASES[key]
+    if key in by_name:
+        return by_name[key]
+    # "Shoranur Jn" vs "Shoranur", "Thrisur" vs "Thrissur", ...
+    stripped = re.sub(r'jn$', '', key)
+    if stripped in by_name:
+        return by_name[stripped]
+    match = difflib.get_close_matches(key, by_name.keys(), n=1, cutoff=0.85)
+    return by_name[match[0]] if match else ''
 
 
 def discover_trains():
-    """Discover all trains passing through Kerala using erail.in API."""
+    """All regular trains running between major Kerala stations (erail.in)."""
     print("Discovering Kerala trains from erail.in...")
     all_trains = {}
 
     for i, (frm, to) in enumerate(STATION_PAIRS):
-        print(f"  [{i+1}/{len(STATION_PAIRS)}] {frm} → {to}...", end=' ', flush=True)
+        print(f"  [{i+1}/{len(STATION_PAIRS)}] {frm} -> {to}...", end=' ', flush=True)
         url = f'{ERAIL_BASE}?Station_From={frm}&Station_To={to}&DataSource=0&Language=0&Cache=true'
         try:
             resp = requests.get(url, headers={**HEADERS, 'Referer': 'https://erail.in/'}, timeout=15)
-            records = resp.text.split('^')
             count = 0
-            for rec in records[1:]:
+            for rec in resp.text.split('^')[1:]:
                 fields = rec.split('~')
-                if len(fields) > 13:
-                    train_num = fields[0]
-                    train_name = fields[1]
-                    src_code = fields[3]
-                    dst_code = fields[5]
-                    run_days = fields[13]
-                    if train_num and train_num.isdigit():
-                        # Clean HTML from name
-                        train_name = re.sub(r'<[^>]+>', '', train_name).strip()
-                        train_name = re.sub(r'&[A-Za-z]+;', ' ', train_name).strip()
-                        train_name = re.sub(r'\s+', ' ', train_name)
-                        # Skip special/one-off trains (06xxx prefix)
-                        if not train_num.startswith('06'):
-                            all_trains[train_num] = {
-                                'number': train_num,
-                                'name': train_name,
-                                'source': src_code,
-                                'destination': dst_code,
-                                'runs_on': run_days,
-                            }
-                            count += 1
-            print(f"{count} trains")
+                if len(fields) <= 13:
+                    continue
+                train_num = fields[0]
+                # Skip special / one-off trains (numbers starting with 0)
+                if not train_num.isdigit() or train_num.startswith('0'):
+                    continue
+                if train_num not in all_trains:
+                    all_trains[train_num] = {'number': train_num, 'runs_on': fields[13]}
+                    count += 1
+            print(f"{count} new")
         except Exception as e:
             print(f"Error: {e}")
         time.sleep(0.5)
@@ -101,7 +157,7 @@ def discover_trains():
 
 
 def fetch_schedule(train_number):
-    """Fetch station-by-station schedule from rappid.in API."""
+    """Official scheduled time at each halt, from rappid.in."""
     try:
         resp = requests.get(
             RAPPID_BASE,
@@ -111,123 +167,125 @@ def fetch_schedule(train_number):
         )
         data = resp.json()
     except Exception:
-        return None
+        return None, None
 
     if not data.get('success') or not data.get('data'):
-        return None
+        return None, None
+
+    name = re.sub(r'^\d+\s+', '', data.get('train_name', '')).replace(' Running Status', '').strip()
 
     schedule = []
-    for i, stn in enumerate(data['data']):
+    for stn in data['data']:
+        # timing is "<actual><scheduled>", e.g. "14:5614:56"; we want the scheduled part
         timing = stn.get('timing', '')
+        match = re.match(r'(\d{2}:\d{2})(\d{2}:\d{2})', timing) or re.match(r'(\d{2}:\d{2})()', timing)
+        if not match:
+            continue
+        scheduled = match.group(2) or match.group(1)
+
+        dist_match = re.search(r'([\d.]+)', stn.get('distance', '') or '')
         halt = stn.get('halt', '')
-
-        # Parse scheduled time from timing field (format: "actual_timescheduled_time")
-        scheduled = '--'
-        actual = '--'
-        if timing not in ('Source', 'Destination', ''):
-            match = re.match(r'(\d{2}:\d{2})(\d{2}:\d{2})', timing)
-            if match:
-                actual = match.group(1)
-                scheduled = match.group(2)
-            else:
-                match = re.match(r'(\d{2}:\d{2})', timing)
-                if match:
-                    scheduled = match.group(1)
-                    actual = scheduled
-
-        # Parse distance
-        dist = 0.0
-        dist_str = stn.get('distance', '-')
-        dist_match = re.search(r'([\d.]+)', dist_str)
-        if dist_match:
-            dist = float(dist_match.group(1))
-
-        if halt == 'Source':
-            arr_time = '--'
-            dep_time = scheduled
-        elif halt == 'Destination':
-            arr_time = scheduled
-            dep_time = '--'
-        else:
-            arr_time = scheduled
-            dep_time = scheduled
-
         schedule.append({
-            'station_name': stn.get('station_name', ''),
-            'arrival_time': arr_time,
-            'departure_time': dep_time,
-            'distance_km': dist,
+            'station_name': stn.get('station_name', '').strip(),
+            'time': scheduled,
+            'is_source': halt == 'Source',
+            'is_destination': halt == 'Destination',
+            'distance_km': float(dist_match.group(1)) if dist_match else 0.0,
         })
 
-    return schedule
+    return name, schedule
 
 
-def main():
-    kerala_stations = load_kerala_stations()
-    print(f"Loaded {len(kerala_stations)} Kerala station codes")
-
-    # Step 1: Discover trains
-    trains = discover_trains()
-
-    # Step 2: Fetch schedules for each train
-    print(f"\nFetching schedules for {len(trains)} trains from rappid.in...")
-    all_rows = []
-    success = 0
-    failed = 0
-
-    sorted_trains = sorted(trains.values(), key=lambda t: t['number'])
-
-    for i, train in enumerate(sorted_trains):
-        num = train['number']
-        print(f"  [{i+1}/{len(sorted_trains)}] {num} {train['name']}...", end=' ', flush=True)
-
-        schedule = fetch_schedule(num)
-        if schedule and len(schedule) >= 2:
-            for stop in schedule:
-                all_rows.append({
-                    'train_number': num,
-                    'train_name': train['name'],
-                    'station_code': '',  # Will be resolved below
-                    'station_name': stop['station_name'],
-                    'arrival_time': stop['arrival_time'],
-                    'departure_time': stop['departure_time'],
-                    'distance_km': stop['distance_km'],
-                    'day_of_journey': 1,
-                    'runs_on_days': _format_runs_on(train['runs_on']),
-                })
-            print(f"{len(schedule)} stations")
-            success += 1
-        else:
-            print("FAILED")
-            failed += 1
-
-        time.sleep(1.0)
-
-    # Write output CSV
-    with open(OUTPUT_FILE, 'w', newline='') as f:
-        writer = csv.DictWriter(f, fieldnames=[
-            'train_number', 'train_name', 'station_code', 'station_name',
-            'arrival_time', 'departure_time', 'distance_km',
-            'day_of_journey', 'runs_on_days'
-        ])
-        writer.writeheader()
-        writer.writerows(all_rows)
-
-    print(f"\n{'='*50}")
-    print(f"Done! Success: {success}, Failed: {failed}")
-    print(f"Total schedule rows: {len(all_rows)}")
-    print(f"Output: {OUTPUT_FILE}")
-
-
-def _format_runs_on(erail_days):
-    """Convert erail.in days format (1111111) to MTWTFSS format."""
+def format_runs_on(erail_days):
+    """erail.in days string starts on Monday: '0101100' -> '-T-TF--'."""
     if not erail_days or len(erail_days) < 7:
         return 'MTWTFSS'
     template = 'MTWTFSS'
-    return ''.join(
-        template[i] if erail_days[i] == '1' else '-'
-        for i in range(7)
-    )
+    return ''.join(template[i] if erail_days[i] == '1' else '-' for i in range(7))
+
+
+def build_rows(number, name, schedule, runs_on, by_name, unmatched):
+    rows = []
+    day = 1
+    prev_minutes = None
+    for stop in schedule:
+        h, m = map(int, stop['time'].split(':'))
+        minutes = h * 60 + m
+        if prev_minutes is not None and minutes < prev_minutes - 60:
+            day += 1  # passed midnight
+        prev_minutes = minutes
+
+        code = resolve_code(stop['station_name'], by_name)
+        if not code:
+            unmatched[stop['station_name']] = unmatched.get(stop['station_name'], 0) + 1
+
+        rows.append({
+            'train_number': number,
+            'train_name': name,
+            'station_code': code,
+            'station_name': stop['station_name'],
+            'arrival_time': '--' if stop['is_source'] else stop['time'],
+            'departure_time': '--' if stop['is_destination'] else stop['time'],
+            'distance_km': stop['distance_km'],
+            'day_of_journey': day,
+            'runs_on_days': runs_on,
+        })
+    return rows
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--out', default=OUTPUT_FILE)
+    args = parser.parse_args()
+
+    by_name = load_kerala_stations()
+    print(f"Loaded {len(by_name)} Kerala stations")
+
+    trains = discover_trains()
+    if not trains:
+        print("No trains discovered — erail.in may be down. Nothing written.")
+        sys.exit(1)
+
+    print(f"\nFetching schedules for {len(trains)} trains from rappid.in...")
+    all_rows, unmatched = [], {}
+    success = failed = 0
+
+    for i, train in enumerate(sorted(trains.values(), key=lambda t: t['number'])):
+        num = train['number']
+        print(f"  [{i+1}/{len(trains)}] {num}...", end=' ', flush=True)
+        name, schedule = fetch_schedule(num)
+        if schedule and len(schedule) >= 2:
+            rows = build_rows(num, name, schedule, format_runs_on(train['runs_on']), by_name, unmatched)
+            in_kerala = sum(1 for r in rows if r['station_code'])
+            if in_kerala >= 2:
+                all_rows.extend(rows)
+                success += 1
+                print(f"{name}: {len(rows)} stops, {in_kerala} in Kerala")
+            else:
+                failed += 1
+                print("fewer than 2 Kerala stops, skipped")
+        else:
+            failed += 1
+            print("FAILED")
+        time.sleep(1.0)
+
+    if success < len(trains) * 0.5:
+        print(f"\nOnly {success}/{len(trains)} trains fetched — not overwriting {args.out}.")
+        sys.exit(1)
+
+    with open(args.out, 'w', newline='', encoding='utf-8') as f:
+        writer = csv.DictWriter(f, fieldnames=FIELDNAMES)
+        writer.writeheader()
+        writer.writerows(all_rows)
+
+    print(f"\n{'=' * 50}")
+    print(f"Done! Success: {success}, Failed/skipped: {failed}")
+    print(f"Total schedule rows: {len(all_rows)}")
+    print(f"Output: {args.out}  (fetched {time.strftime('%Y-%m-%d')})")
+    if unmatched:
+        print(f"\n{len(unmatched)} station names had no Kerala code (outside Kerala, or a spelling to alias):")
+        for n, c in sorted(unmatched.items(), key=lambda x: -x[1])[:60]:
+            print(f"  {c:4d}  {n}")
 
 
 if __name__ == '__main__':
