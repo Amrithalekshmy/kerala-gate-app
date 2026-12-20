@@ -19,6 +19,9 @@ MODEL_PATH = os.path.join(os.path.dirname(__file__), 'delay_model.pkl')
 ENCODER_PATH = os.path.join(os.path.dirname(__file__), 'delay_train_encoder.pkl')
 REPORT_PATH = os.path.join(os.path.dirname(__file__), 'delay_model_report.txt')
 META_PATH = os.path.join(os.path.dirname(__file__), 'delay_model_meta.json')
+DATASET_PATH = os.path.join(DATA_DIR, 'delay_observations.csv')
+DATASET_URL = ('https://raw.githubusercontent.com/Amrithalekshmy/kerala-gate-app/'
+               'data/delay_observations.csv')
 
 # Below this many real rows (or days) the model falls back to synthetic data
 MIN_REAL_ROWS = 2000
@@ -31,22 +34,45 @@ FEATURE_COLS = [
 ]
 
 
-def load_real_data():
-    if not os.path.exists(DB_PATH):
-        return None
-    conn = sqlite3.connect(DB_PATH)
+def download_dataset():
+    if os.path.exists(DATASET_PATH):
+        return
     try:
-        df = pd.read_sql_query('''
-            SELECT train_number, observed_date, day_of_week, month,
-                   scheduled_hour, prev_station_delay, distance_from_origin,
-                   delay_minutes
-            FROM delay_observations
-        ''', conn)
-    except Exception:
+        import requests
+        resp = requests.get(DATASET_URL, timeout=30)
+        resp.raise_for_status()
+        with open(DATASET_PATH, 'wb') as f:
+            f.write(resp.content)
+        print(f"Downloaded real delay dataset from {DATASET_URL}")
+    except Exception as e:
+        print(f"Could not download the real delay dataset ({e})")
+
+
+def load_real_data():
+    # Two sources: the public dataset CSV (collected by GitHub Actions)
+    # and this machine's own database (collected while the app runs).
+    frames = []
+
+    download_dataset()
+    if os.path.exists(DATASET_PATH):
+        frames.append(pd.read_csv(DATASET_PATH, dtype={'train_number': str}))
+
+    if os.path.exists(DB_PATH):
+        conn = sqlite3.connect(DB_PATH)
+        try:
+            frames.append(pd.read_sql_query(
+                'SELECT * FROM delay_observations', conn, dtype={'train_number': str}))
+        except Exception:
+            pass
+        finally:
+            conn.close()
+
+    if not frames:
         return None
-    finally:
-        conn.close()
-    return df
+    df = pd.concat(frames, ignore_index=True)
+    df = df.drop_duplicates(subset=['train_number', 'station_name', 'observed_date'], keep='last')
+    return df[['train_number', 'station_name', 'observed_date', 'day_of_week', 'month',
+               'scheduled_hour', 'prev_station_delay', 'distance_from_origin', 'delay_minutes']]
 
 
 def load_training_data():

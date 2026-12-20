@@ -12,6 +12,9 @@ venv/
 # Runtime database (regenerated on startup)
 data/railway.db
 
+# Delay dataset: published on the `data` branch, not on main
+data/delay_observations.csv
+
 # Trained ML models (regenerate with ml/train_*.py)
 ml/*.pkl
 
