@@ -1,7 +1,4 @@
-"""
-Scrape real train schedules from confirmtkt.com for Kerala trains.
-Outputs data/train_schedules.csv with accurate station-by-station timings.
-"""
+
 
 import requests
 from bs4 import BeautifulSoup
@@ -127,7 +124,7 @@ TRAIN_NUMBERS = [
     66609, 66610,  # PGT-ERS MEMU
 ]
 
-# Remove duplicates and sort
+
 TRAIN_NUMBERS = sorted(set(TRAIN_NUMBERS))
 
 
@@ -140,7 +137,6 @@ def load_kerala_stations():
 
 
 def scrape_schedule(train_number):
-    """Scrape schedule for one train from confirmtkt.com."""
     url = f'https://www.confirmtkt.com/train-schedule/{train_number}'
     try:
         resp = requests.get(url, headers=HEADERS, timeout=15)
@@ -155,19 +151,17 @@ def scrape_schedule(train_number):
     if not tables:
         return None
 
-    # Parse schedule table (first table)
     schedule = []
     header_row = tables[0].find('tr')
     if not header_row:
         return None
 
-    rows = tables[0].find_all('tr')[1:]  # Skip header
+    rows = tables[0].find_all('tr')[1:]
     for row in rows:
         cols = [td.get_text(strip=True) for td in row.find_all('td')]
         if len(cols) < 6:
             continue
 
-        # Station format: 'Shoranur Jn - SRR'
         stn_text = cols[1]
         match = re.search(r'-\s*([A-Z]{2,6})\s*$', stn_text)
         code = match.group(1) if match else ''
@@ -191,7 +185,6 @@ def scrape_schedule(train_number):
     if not schedule:
         return None
 
-    # Get train name from title
     train_name = ''
     title = soup.find('title')
     if title:
@@ -205,7 +198,7 @@ def scrape_schedule(train_number):
             if match:
                 train_name = match.group(1).strip()
 
-    # Get runs_on_days from info table
+
     runs_on = 'MTWTFSS'
     if len(tables) > 1:
         for row in tables[1].find_all('tr'):
@@ -272,10 +265,10 @@ def main():
             print("NOT FOUND")
             failed += 1
 
-        # Be polite — 1.5s delay between requests
+
         time.sleep(1.5)
 
-    # Write output CSV
+
     with open(OUTPUT_FILE, 'w', newline='') as f:
         writer = csv.DictWriter(f, fieldnames=[
             'train_number', 'train_name', 'station_code', 'station_name',
