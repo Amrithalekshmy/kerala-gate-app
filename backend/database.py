@@ -89,6 +89,26 @@ def init_db():
             source TEXT DEFAULT 'calculated'
         );
 
+        -- Real delays observed from live running status (see delay_logger.py)
+        CREATE TABLE IF NOT EXISTS delay_observations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            train_number TEXT NOT NULL,
+            station_name TEXT NOT NULL,
+            observed_date TEXT NOT NULL,
+            day_of_week INTEGER,
+            month INTEGER,
+            scheduled_time TEXT,
+            actual_time TEXT,
+            scheduled_hour INTEGER,
+            prev_station_delay REAL,
+            distance_from_origin REAL,
+            delay_minutes REAL,
+            fetched_at TEXT,
+            source TEXT,
+            UNIQUE(train_number, station_name, observed_date)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_delay_obs_date ON delay_observations(observed_date);
         CREATE INDEX IF NOT EXISTS idx_gate_mapping_gate ON gate_train_mapping(gate_id);
         CREATE INDEX IF NOT EXISTS idx_gate_mapping_train ON gate_train_mapping(train_number);
         CREATE INDEX IF NOT EXISTS idx_schedules_train ON train_schedules(train_number);
