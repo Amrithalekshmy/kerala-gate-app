@@ -101,7 +101,7 @@ def minutes_to_time_str(minutes):
 def load_gates():
     """Load gates from CSV."""
     gates = []
-    with open(GATES_FILE, 'r') as f:
+    with open(GATES_FILE, 'r', encoding='utf-8') as f:
         reader = csv.DictReader(f)
         for row in reader:
             try:
@@ -120,7 +120,7 @@ def load_gates():
 def load_stations():
     """Load stations from CSV."""
     stations = []
-    with open(STATIONS_FILE, 'r') as f:
+    with open(STATIONS_FILE, 'r', encoding='utf-8') as f:
         reader = csv.DictReader(f)
         for row in reader:
             try:
@@ -141,7 +141,7 @@ def load_schedules():
     Returns dict: train_number -> list of stops in order.
     """
     trains = {}
-    with open(SCHEDULES_FILE, 'r') as f:
+    with open(SCHEDULES_FILE, 'r', encoding='utf-8') as f:
         reader = csv.DictReader(f)
         for row in reader:
             tn = row['train_number']
@@ -163,7 +163,7 @@ def load_schedules():
 
 def build_station_lookup(stations):
     """Build a dict: station_code -> station info with lat/lon."""
-    return {s['station_code']: s for s in stations}
+    return {s['station_code']: s for s in stations if s['station_code']}
 
 
 def find_consecutive_station_pairs(trains, station_lookup):
@@ -329,7 +329,7 @@ def main():
     print(f"  Total gate-train mappings: {len(mappings)}")
 
     # Write output
-    with open(OUTPUT_FILE, 'w', newline='') as f:
+    with open(OUTPUT_FILE, 'w', newline='', encoding='utf-8') as f:
         writer = csv.DictWriter(f, fieldnames=[
             'gate_id', 'train_number', 'train_name',
             'estimated_crossing_time', 'prev_station_code',
