@@ -114,7 +114,7 @@ kerala_stations.csv ──┐                               │
 
 ## Open Dataset: Kerala Train Delays
 
-A by-product of this project is a growing, public dataset of **real station-by-station train delays** in Kerala, collected every 3 hours since 20 Dec 2026.
+A by-product of this project is a growing, public dataset of **real station-by-station train delays** in Kerala, collected every hour since 20 Dec 2026.
 
 - **Download:** [delay_observations.csv](https://raw.githubusercontent.com/Amrithalekshmy/kerala-gate-app/data/delay_observations.csv)
 - **Columns and limitations:** see the [`data` branch README](https://github.com/Amrithalekshmy/kerala-gate-app/tree/data)
@@ -166,7 +166,7 @@ kerala-gate-app/
 │       └── overpass_queries.txt  # Overpass queries used to export them
 │
 ├── .github/workflows/
-│   └── collect-delays.yml        # Runs collect_delays.py every 3 hours
+│   └── collect-delays.yml        # Runs collect_delays.py every hour
 │
 └── docs/
     ├── Learn.md                  # Full project walkthrough & explanation
@@ -197,7 +197,7 @@ On synthetic data the model does **not** beat the simple baseline. That's expect
 
 Real delays are collected in two ways. Both save the delay at each station the train has **already passed** (stations ahead of the train only have projected times):
 
-1. **Automatically, every 3 hours, on GitHub Actions** ([workflow](.github/workflows/collect-delays.yml)). `scripts/collect_delays.py` fetches all ~315 trains and publishes the result as an open dataset on the [`data` branch](https://github.com/Amrithalekshmy/kerala-gate-app/tree/data). This doesn't need anyone's computer to be on.
+1. **Automatically, every hour, on GitHub Actions** ([workflow](.github/workflows/collect-delays.yml)). `scripts/collect_delays.py` fetches all ~315 trains and publishes the result as an open dataset on the [`data` branch](https://github.com/Amrithalekshmy/kerala-gate-app/tree/data). This doesn't need anyone's computer to be on.
 2. **While the app runs.** Every live-status fetch is also saved to the local `delay_observations` table (`backend/delay_logger.py`). Check progress at `/api/model/info`.
 
 To retrain (it downloads the dataset if `data/delay_observations.csv` is missing):

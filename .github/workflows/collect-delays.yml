@@ -1,11 +1,11 @@
-# Collects real train delays every 3 hours and publishes them as a CSV
+# Collects real train delays every hour and publishes them as a CSV
 # on the `data` branch: data/delay_observations.csv is the training set
 # for the delay model, and anyone can download it.
 name: Collect train delays
 
 on:
   schedule:
-    - cron: '15 */3 * * *'   # every 3 hours (UTC)
+    - cron: '17 * * * *'   # every hour (GitHub often skips scheduled runs, so ask often)
   workflow_dispatch:          # "Run workflow" button in the Actions tab
 
 permissions:

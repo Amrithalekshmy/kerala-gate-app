@@ -6,7 +6,7 @@ Each fetch saves the delays at stations the train has already passed
 (see backend/delay_logger.py). The results are merged into
 data/delay_observations.csv, which the delay model trains on.
 
-Runs every 3 hours on GitHub Actions (.github/workflows/collect-delays.yml)
+Runs every hour on GitHub Actions (.github/workflows/collect-delays.yml)
 and the CSV is published on the repo's `data` branch.
 
 Usage:
@@ -17,6 +17,7 @@ Usage:
 import argparse
 import csv
 import os
+import random
 import time
 
 from backend.database import get_db, init_db
@@ -43,17 +44,24 @@ def train_numbers():
         return sorted({r['train_number'] for r in csv.DictReader(f)})
 
 
-def fetch_all(delay_s=1.0):
+def fetch_all(delay_s=1.0, budget_s=20 * 60):
+    """Fetch every train, in random order, stopping after budget_s seconds
+    so a slow API can't make the run time out before the data is saved."""
     trains = train_numbers()
-    print(f"Fetching live status for {len(trains)} trains...")
+    random.shuffle(trains)
+    print(f"Fetching live status for {len(trains)} trains...", flush=True)
+    start = time.time()
     ok = 0
     for i, num in enumerate(trains, 1):
+        if time.time() - start > budget_s:
+            print(f"  Time budget reached after {i - 1} trains", flush=True)
+            break
         if fetch_live_status(num):
             ok += 1
         if i % 50 == 0:
-            print(f"  {i}/{len(trains)}")
+            print(f"  {i}/{len(trains)}", flush=True)
         time.sleep(delay_s)
-    print(f"  {ok}/{len(trains)} trains returned data")
+    print(f"  {ok}/{len(trains)} trains returned data", flush=True)
 
 
 def export(out_path):
