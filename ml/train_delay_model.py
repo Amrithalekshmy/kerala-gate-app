@@ -7,7 +7,8 @@ import sqlite3
 from datetime import datetime
 import pandas as pd
 import numpy as np
-from sklearn.ensemble import RandomForestRegressor
+from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.inspection import permutation_importance
 from sklearn.model_selection import train_test_split
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 from sklearn.preprocessing import LabelEncoder
@@ -183,12 +184,12 @@ def train_model(df, source):
     X_train, y_train = train_df[FEATURE_COLS].fillna(0), train_df['delay_minutes']
     X_test, y_test = test_df[FEATURE_COLS].fillna(0), test_df['delay_minutes']
 
-    model = RandomForestRegressor(
-        n_estimators=100,
-        max_depth=15,
-        min_samples_leaf=5,
+    # Gradient boosting with absolute error: optimises the same thing we report
+    # (MAE) and isn't pulled around by the rare very late trains.
+    model = HistGradientBoostingRegressor(
+        loss='absolute_error',
+        max_iter=300,
         random_state=42,
-        n_jobs=-1,
     )
     model.fit(X_train, y_train)
 
@@ -207,7 +208,10 @@ def train_model(df, source):
         'baseline_mae': float(mean_absolute_error(y_test, baseline_preds)),
     }
 
-    importances = dict(zip(FEATURE_COLS, model.feature_importances_))
+    perm = permutation_importance(model, X_test, y_test, scoring='neg_mean_absolute_error',
+                                  n_repeats=5, random_state=42)
+    total = sum(max(v, 0) for v in perm.importances_mean) or 1
+    importances = {f: max(v, 0) / total for f, v in zip(FEATURE_COLS, perm.importances_mean)}
 
     print(f"  Train MAE:    {metrics['train_mae']:.1f} minutes")
     print(f"  Test MAE:     {metrics['test_mae']:.1f} minutes")
@@ -255,7 +259,7 @@ def write_report(meta, importances):
             f.write(f"Data date range:  {meta['data_first_date']} to {meta['data_last_date']}\n")
         f.write(f"Training samples: {meta['n_samples']} ({meta['n_trains']} trains)\n")
         f.write(f"Train/test split: {meta['split']}\n")
-        f.write("Algorithm:        Random Forest Regressor (100 trees)\n\n")
+        f.write("Algorithm:        Histogram Gradient Boosting (absolute error, 300 iterations)\n\n")
         if meta['data_source'] == 'synthetic':
             f.write("WARNING: synthetic data. These metrics show the pipeline works,\n")
             f.write("not how accurate the model is on real trains.\n\n")

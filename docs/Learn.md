@@ -402,6 +402,8 @@ Indian trains are frequently late. If a train is scheduled to cross a gate at 14
 
 ### 8.2 The Algorithm: Random Forest Regressor
 
+> **Update (30 Dec 2026):** once real delay data arrived, the delay model switched to gradient boosting (`HistGradientBoostingRegressor` with absolute-error loss). On the real test days it scored MAE 6.4 min against a 6.8 min baseline, while the Random Forest below scored 7.0 min and did not beat the baseline. Gradient boosting builds trees one after another, each fixing the previous ones' errors, instead of averaging independent trees. The closure model below still uses a Random Forest.
+
 A **Random Forest** is an ensemble of decision trees. Here's how it works conceptually:
 
 1. **Decision Tree**: A tree that splits data based on features. At each node, it asks a question like "Is the scheduled hour > 17?" and branches left or right. The leaf nodes contain predictions.

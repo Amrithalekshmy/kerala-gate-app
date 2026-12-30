@@ -179,19 +179,18 @@ kerala-gate-app/
 
 ### Model 1 — Train Delay Prediction
 
-Predicts how many minutes late a train will be, using a **Random Forest Regressor** (100 trees).
+Predicts how many minutes late a train will be at a station, using **gradient boosting** (scikit-learn `HistGradientBoostingRegressor`, absolute-error loss).
 
-> **Status (last trained 20 Dec 2026): trained on synthetic data.**
-> The numbers below show that the pipeline works. They do **not** show real-world accuracy.
-> Real delay data has been collected since 20 Dec 2026 (see below), and the model will be retrained on it.
+> **Status (last trained 30 Dec 2026): trained on real data.**
+> 16,929 real station delays from 280 trains, collected 20–30 Dec 2026. Tested on the last 3 days, which the model never saw during training.
 
-| Metric (synthetic test set) | Value |
+| Metric (real test set, 28–30 Dec 2026) | Value |
 |---|---|
-| MAE | 5.0 min |
-| Baseline MAE (delay = previous station's delay) | 5.0 min |
-| R² | 0.799 |
+| MAE | **6.4 min** |
+| Baseline MAE (delay = previous station's delay) | 6.8 min |
+| R² | 0.338 |
 
-On synthetic data the model does **not** beat the simple baseline. That's expected: the synthetic generator makes the delay mostly a copy of the previous station's delay. Whether the extra features (time of day, month, train, distance) help on real trains is what the real data will show.
+The model beats the simple baseline by about 0.4 minutes (about 7%). Most of what it knows comes from the previous station's delay; distance from origin and the train itself add a little. With only 11 days of data, the month and day of week can't help yet. The dataset grows every day, so the model should improve as it's retrained.
 
 #### Collecting real delay data
 
@@ -245,7 +244,7 @@ Predicts how long a gate stays closed based on train type, coaches, speed, and t
 |-------|-----------|
 | Backend | Python, Flask, APScheduler |
 | Database | SQLite |
-| ML | scikit-learn (Random Forest), pandas, joblib |
+| ML | scikit-learn (gradient boosting, Random Forest), pandas, joblib |
 | Frontend | Vanilla HTML/CSS/JS, Leaflet.js |
 | Map Tiles | OpenStreetMap |
 | Gate Data | OpenStreetMap (1,222 level crossings) |
