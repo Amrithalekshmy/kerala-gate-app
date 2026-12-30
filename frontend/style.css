@@ -419,3 +419,21 @@ body {
     color: #666;
     text-align: center;
 }
+
+
+/* Safety disclaimer */
+.disclaimer {
+    max-width: 800px;
+    margin: 0 auto 24px;
+    padding: 8px 16px;
+    font-size: 12px;
+    color: #8a4b00;
+    background: #fff4e5;
+    border-radius: 6px;
+    text-align: center;
+}
+
+/* Keep the map's credit and disclaimer above the stats bar */
+#map .leaflet-bottom {
+    margin-bottom: 44px;
+}

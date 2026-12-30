@@ -21,6 +21,7 @@ function initMap() {
         attribution: '&copy; OpenStreetMap contributors',
         maxZoom: 18,
     }).addTo(map);
+    map.attributionControl.setPrefix('Estimated status, not official. Always obey the gate and signals.');
 
     loadGates();
 

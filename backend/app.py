@@ -4,6 +4,9 @@ Serves gate status data to the frontend.
 """
 
 import math
+import threading
+import time
+from collections import defaultdict, deque
 from flask import Flask, jsonify, request, send_from_directory
 from apscheduler.schedulers.background import BackgroundScheduler
 import os
@@ -271,6 +274,46 @@ def model_info():
     })
 
 
+# --- Report spam protection ---
+# One report per gate per person per minute, and at most 20 an hour per person.
+REPORT_GATE_COOLDOWN_S = 60
+REPORT_HOURLY_LIMIT = 20
+_report_log = defaultdict(deque)   # ip -> times of recent reports
+_report_last = {}                  # (ip, gate_id, kind) -> time of last report
+_report_lock = threading.Lock()
+
+
+def client_ip():
+    # Behind a hosting proxy the real address is the first X-Forwarded-For entry
+    forwarded = request.headers.get('X-Forwarded-For', '')
+    return forwarded.split(',')[0].strip() or request.remote_addr or 'unknown'
+
+
+def check_report(gate_id, kind):
+    """Return an error response if this report should be refused, else None."""
+    if not isinstance(gate_id, str) or len(gate_id) > 40:
+        return jsonify({'error': 'invalid gate_id'}), 400
+    conn = get_db()
+    exists = conn.execute('SELECT 1 FROM gates WHERE gate_id = ?', (gate_id,)).fetchone()
+    conn.close()
+    if not exists:
+        return jsonify({'error': 'unknown gate'}), 404
+
+    ip, now = client_ip(), time.time()
+    with _report_lock:
+        recent = _report_log[ip]
+        while recent and now - recent[0] > 3600:
+            recent.popleft()
+        if len(recent) >= REPORT_HOURLY_LIMIT:
+            return jsonify({'error': 'Too many reports, try again later'}), 429
+        last = _report_last.get((ip, gate_id, kind))
+        if last and now - last < REPORT_GATE_COOLDOWN_S:
+            return jsonify({'error': 'Already reported, thanks!'}), 429
+        recent.append(now)
+        _report_last[(ip, gate_id, kind)] = now
+    return None
+
+
 @app.route('/api/report/closed', methods=['POST'])
 def report_gate_closed():
     """User reports a gate just closed."""
@@ -280,6 +323,11 @@ def report_gate_closed():
     train_number = data.get('train_number')
     if not gate_id:
         return jsonify({'error': 'gate_id required'}), 400
+    refused = check_report(gate_id, 'closed')
+    if refused:
+        return refused
+    if train_number is not None:
+        train_number = str(train_number)[:10]
 
     event_id = record_gate_closed(gate_id, train_number)
     return jsonify({'event_id': event_id, 'message': 'Recorded gate closure'})
@@ -293,6 +341,9 @@ def report_gate_opened():
     gate_id = data.get('gate_id')
     if not gate_id:
         return jsonify({'error': 'gate_id required'}), 400
+    refused = check_report(gate_id, 'opened')
+    if refused:
+        return refused
 
     result = record_gate_opened(gate_id)
     if result:
@@ -360,4 +411,9 @@ def create_app():
 
 if __name__ == '__main__':
     application = create_app()
-    application.run(host='0.0.0.0', port=5000, debug=True)
+    # Debug mode lets anyone who can reach the page run code on this computer,
+    # so it's off unless FLASK_DEBUG=1 is set while developing.
+    debug = os.environ.get('FLASK_DEBUG') == '1'
+    host = os.environ.get('HOST', '127.0.0.1')
+    port = int(os.environ.get('PORT', 5000))
+    application.run(host=host, port=port, debug=debug, use_reloader=False)
