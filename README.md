@@ -1,4 +1,6 @@
-# Kerala Gate Watch
+# GateCheck
+
+*Formerly Kerala Gate Watch. Now covering Kerala; built to grow across India.*
 
 Estimated status of railway level crossings across Kerala, based on real train timetables adjusted with live train delays. Know before you go: is the gate likely open, closing soon, or closed?
 
@@ -22,7 +24,7 @@ Kerala has one of India's densest railway networks. Level crossings (where roads
 
 ## The Solution
 
-Kerala Gate Watch combines **train schedules**, **geographic matching**, and **ML-based delay prediction** to estimate the status of railway gates in Kerala.
+GateCheck combines **train schedules**, **geographic matching**, and **ML-based delay prediction** to estimate the status of railway gates in Kerala.
 
 ### Features
 

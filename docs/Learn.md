@@ -1,4 +1,6 @@
-# Kerala Gate Watch — Complete Project Guide
+# GateCheck — Complete Project Guide
+
+*GateCheck was called Kerala Gate Watch until 31 Dec 2026.*
 
 This document explains every part of this project in detail — the architecture, the data pipeline, the algorithms, the machine learning models, and how everything connects. By the end, you'll understand not just *what* the code does, but *why* each decision was made.
 
@@ -26,7 +28,7 @@ This document explains every part of this project in detail — the architecture
 
 ## 1. What This Project Does
 
-Kerala Gate Watch is a web application that shows the **estimated** status of railway level crossings (gates) across Kerala, based on real train timetables adjusted with live delays. **1,130 of the 1,222 gates** are matched to trains; the other 92 show as UNKNOWN. For each gate, it tells you:
+GateCheck is a web application that shows the **estimated** status of railway level crossings (gates) across Kerala, based on real train timetables adjusted with live delays. **1,130 of the 1,222 gates** are matched to trains; the other 92 show as UNKNOWN. For each gate, it tells you:
 
 - Is the gate **OPEN** (you can pass), **WARNING** (a train is approaching, gate will close soon), **CLOSED** (a train is crossing right now), or **UNKNOWN** (no trains matched to this gate)?
 - Which train is approaching and when will it cross?

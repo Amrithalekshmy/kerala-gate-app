@@ -1,5 +1,5 @@
 """
-Flask API server for Kerala Railway Gate Status App.
+Flask API server for GateCheck (railway gate status).
 Serves gate status data to the frontend.
 """
 

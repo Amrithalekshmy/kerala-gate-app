@@ -1,4 +1,4 @@
-/* Kerala Railway Gate Status App — Frontend JavaScript */
+/* GateCheck — Frontend JavaScript */
 
 const API_BASE = '/api';
 let map, gateMarkers = {}, refreshTimer;
