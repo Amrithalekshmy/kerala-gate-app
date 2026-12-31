@@ -175,6 +175,20 @@ kerala-gate-app/
 
 ---
 
+## Deploying online (Render)
+
+The app runs as one Render **Web Service** connected to this repo:
+
+| Setting | Value |
+|---|---|
+| Runtime | Python 3 (version from `.python-version`) |
+| Build command | `pip install -r backend/requirements.txt && python -m ml.train_delay_model && python -m ml.train_closure_model` |
+| Start command | `gunicorn --workers 1 --threads 4 --timeout 120 --bind 0.0.0.0:$PORT "backend.app:create_app()"` |
+
+Use **one worker**: the 60-second status refresh runs inside the app, and more workers would each run their own copy. The build step trains both models, so the delay model always uses the latest public dataset. Every push to `main` redeploys.
+
+---
+
 ## ML Models
 
 ### Model 1 — Train Delay Prediction
